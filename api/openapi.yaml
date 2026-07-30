@@ -1,0 +1,230 @@
+openapi: 3.0.3
+info:
+  title: QueueFlow API
+  version: 1.0.0
+  description: Gestão de filas virtuais, prioridades e estimativas de espera.
+servers:
+  - url: http://localhost:8081/api/v1
+paths:
+  /queues:
+    post:
+      summary: Criar fila de atendimento
+      operationId: createQueue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQueueInput'
+      responses:
+        '201':
+          description: Fila criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Queue'
+        '422':
+          $ref: '#/components/responses/RequestError'
+    get:
+      summary: Listar filas
+      operationId: listQueues
+      responses:
+        '200':
+          description: Lista de filas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Queue'
+  /queues/{queueID}/tickets:
+    parameters:
+      - $ref: '#/components/parameters/QueueID'
+    post:
+      summary: Emitir senha
+      operationId: issueTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicketInput'
+      responses:
+        '201':
+          description: Senha emitida com previsão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      summary: Listar senhas de uma fila
+      operationId: listTickets
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [waiting, serving, completed]
+      responses:
+        '200':
+          description: Lista de senhas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ticket'
+  /queues/{queueID}/call-next:
+    post:
+      summary: Chamar próxima senha
+      description: Seleção transacional com FOR UPDATE SKIP LOCKED.
+      operationId: callNext
+      parameters:
+        - $ref: '#/components/parameters/QueueID'
+      responses:
+        '200':
+          description: Senha chamada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tickets/{ticketID}/complete:
+    post:
+      summary: Concluir atendimento
+      operationId: completeTicket
+      parameters:
+        - name: ticketID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Atendimento concluído
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /queues/{queueID}/stats:
+    get:
+      summary: Consultar indicadores da fila
+      operationId: queueStats
+      parameters:
+        - $ref: '#/components/parameters/QueueID'
+      responses:
+        '200':
+          description: Indicadores calculados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueStats'
+components:
+  parameters:
+    QueueID:
+      name: queueID
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    NotFound:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Conflito de estado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RequestError:
+      description: Dados inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    CreateQueueInput:
+      type: object
+      required: [name, average_service_minutes]
+      properties:
+        name:
+          type: string
+          example: Atendimento geral
+        average_service_minutes:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 240
+          example: 8
+    CreateTicketInput:
+      type: object
+      required: [customer_name]
+      properties:
+        customer_name:
+          type: string
+          example: Ana Manuel
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+          default: 0
+    Queue:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        average_service_minutes: {type: number, format: double}
+        completed_count: {type: integer}
+        created_at: {type: string, format: date-time}
+    Ticket:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        queue_id: {type: string, format: uuid}
+        customer_name: {type: string}
+        priority: {type: integer}
+        status: {type: string, enum: [waiting, serving, completed]}
+        joined_at: {type: string, format: date-time}
+        called_at: {type: string, format: date-time, nullable: true}
+        completed_at: {type: string, format: date-time, nullable: true}
+    TicketView:
+      allOf:
+        - $ref: '#/components/schemas/Ticket'
+        - type: object
+          properties:
+            people_ahead: {type: integer}
+            estimated_wait_minutes: {type: integer}
+    QueueStats:
+      type: object
+      properties:
+        queue_id: {type: string, format: uuid}
+        waiting: {type: integer}
+        serving: {type: integer}
+        completed_today: {type: integer}
+        average_service_minutes: {type: number, format: double}
+        estimated_clearance_minutes: {type: integer}
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: {type: string}
+            message: {type: string}

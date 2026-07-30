@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: daily
+      POSTGRES_PASSWORD: daily
+      POSTGRES_DB: queueflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U daily -d queueflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: queueflow_audit
+      MYSQL_USER: daily
+      MYSQL_PASSWORD: daily
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  queueflow:
+    build:
+      context: .
+      args:
+        APP: queueflow
+    environment:
+      QUEUEFLOW_HTTP_ADDR: :8081
+      QUEUEFLOW_POSTGRES_DSN: postgres://daily:daily@postgres:5432/queueflow?sslmode=disable
+      QUEUEFLOW_MYSQL_DSN: daily:daily@tcp(mysql:3306)/queueflow_audit?parseTime=true&multiStatements=true
+      QUEUEFLOW_MIGRATION_DIR: /app/migrations/queueflow
+      QUEUEFLOW_OPENAPI_FILE: /app/api-specs/queueflow/openapi.yaml
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  mysql_data:
